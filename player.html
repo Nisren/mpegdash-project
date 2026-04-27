@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DRM-Protected MPEG-DASH Player</title>
+
+  <!-- Shaka Player library for MPEG-DASH and DRM playback -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.3.5/shaka-player.compiled.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: linear-gradient(135deg, #0f172a, #1e293b);
+      color: #f8fafc;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 30px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1050px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 22px;
+      padding: 28px;
+      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.35);
+    }
+
+    header { margin-bottom: 24px; }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 30px;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: #cbd5e1;
+      line-height: 1.6;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 330px 1fr;
+      gap: 24px;
+    }
+
+    .panel, .player-box {
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 18px;
+      padding: 20px;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 7px;
+      font-weight: 600;
+      font-size: 14px;
+      color: #e2e8f0;
+    }
+
+    input, select {
+      width: 100%;
+      padding: 12px;
+      margin-bottom: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 10px;
+      background: #020617;
+      color: #f8fafc;
+      outline: none;
+      font-size: 14px;
+    }
+
+    input:focus, select:focus {
+      border-color: #60a5fa;
+      box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.22);
+    }
+
+    button {
+      width: 100%;
+      padding: 13px;
+      border: none;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #7c3aed);
+      color: white;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 15px;
+      transition: 0.2s ease;
+    }
+
+    button:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 12px 24px rgba(37, 99, 235, 0.35);
+    }
+
+    .status {
+      margin-top: 16px;
+      padding: 12px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #cbd5e1;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    video {
+      width: 100%;
+      border-radius: 14px;
+      background: black;
+    }
+
+    .notes {
+      margin-top: 16px;
+      color: #cbd5e1;
+      font-size: 14px;
+      line-height: 1.7;
+    }
+
+    .tag {
+      display: inline-block;
+      margin-top: 10px;
+      margin-right: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(96, 165, 250, 0.18);
+      color: #bfdbfe;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    @media (max-width: 850px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="container">
+    <header>
+      <h1>DRM-Protected Adaptive Video Streaming</h1>
+      <p class="subtitle">
+        MPEG-DASH playback using Shaka Player, ClearKey DRM, and PBKDF2-derived
+        decryption keys from a user password.
+      </p>
+    </header>
+
+    <section class="layout">
+      <aside class="panel">
+        <label for="videoSelect">Video Stream</label>
+        <select id="videoSelect" onchange="updateSelectedVideo()">
+          <option value="elephant">Elephant Dreams</option>
+          <option value="sintel">Sintel</option>
+          <option value="popeye">Popeye for President</option>
+        </select>
+
+        <label for="manifest">Manifest Path</label>
+        <input id="manifest" type="text" value="output/elephant.mpd" />
+
+        <label for="password">Password</label>
+        <input id="password" type="password" placeholder="Enter stream password" />
+
+        <button onclick="loadVideo()">Load Protected Stream</button>
+        <label for="qualitySelect">Video Quality</label>
+<select id="qualitySelect" onchange="setQuality()">
+  <option value="auto">Auto</option>
+</select>
+
+        <div id="status" class="status">
+          Waiting for input. Select a stream and enter the correct password.
+        </div>
+      </aside>
+
+      <section class="player-box">
+        <video id="video" controls></video>
+
+        <div class="notes">
+          <strong>Implementation note:</strong>
+          the password is processed in the browser using PBKDF2 with SHA-256.
+          The derived KEY and KID are then passed to Shaka Player as ClearKey DRM values.
+          <br />
+          <span class="tag">MPEG-DASH</span>
+          <span class="tag">DRM</span>
+          <span class="tag">PBKDF2</span>
+          <span class="tag">ClearKey</span>
+          <span class="tag">Shaka Player</span>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script>
+    let player = null;
+
+    /*
+      Configuration for each protected stream.
+      Each video has its own manifest, password, salts, KEY, and KID.
+    */
+    const streams = {
+      elephant: {
+        manifest: "output/elephant.mpd",
+        password: "mypassword123",
+        keySalt: "12345678",
+        kidSalt: "87654321",
+        expectedKey: "b09d571efadd23d4f595a589414e0804",
+        expectedKid: "af5eede9511bd2b1594b4ef2b5ce7497"
+      },
+
+      sintel: {
+        manifest: "output/sintel.mpd",
+        password: "sintel123",
+        keySalt: "sintelkey",
+        kidSalt: "sintelkid",
+        expectedKey: "ea1a71c16fd2a4638bf8b8351020ea55",
+        expectedKid: "ea908181d63bf00c4c77ec43756c57d0"
+      },
+
+      popeye: {
+  manifest: "output/popeye.mpd",
+  password: "popeye123",
+  keySalt: "popeykey",
+  kidSalt: "popeykid",
+  expectedKey: "abcd37c92d5faad89a73875d29614005",
+  expectedKid: "b985deb9efec49c35108688417e208a5"
+}
+    };
+
+    /*
+      Updates the manifest field when the user selects another video stream.
+    */
+    function updateSelectedVideo() {
+  const selectedVideo = document.getElementById("videoSelect").value;
+  document.getElementById("manifest").value = streams[selectedVideo].manifest;
+  resetQualitySelector();
+  setStatus("Selected stream: " + selectedVideo + ". Enter its password.");
+}
+
+    /*
+      Displays status messages in the user interface.
+    */
+    function setStatus(message, type = "info") {
+      const status = document.getElementById("status");
+      status.textContent = message;
+
+      if (type === "success") {
+        status.style.background = "rgba(34, 197, 94, 0.18)";
+        status.style.color = "#bbf7d0";
+      } else if (type === "error") {
+        status.style.background = "rgba(239, 68, 68, 0.18)";
+        status.style.color = "#fecaca";
+      } else {
+        status.style.background = "rgba(255, 255, 255, 0.08)";
+        status.style.color = "#cbd5e1";
+      }
+    }
+    /*
+  Resets the quality selector to Auto.
+*/
+function resetQualitySelector() {
+  const qualitySelect = document.getElementById("qualitySelect");
+  qualitySelect.innerHTML = '<option value="auto">Auto</option>';
+}
+
+/*
+  Reads the available video qualities from Shaka Player
+  and displays them in the quality dropdown.
+*/
+function updateQualityList() {
+  const qualitySelect = document.getElementById("qualitySelect");
+  qualitySelect.innerHTML = '<option value="auto">Auto</option>';
+
+  if (!player) return;
+
+  const tracks = player.getVariantTracks();
+  const qualities = [];
+
+  tracks.forEach(track => {
+    if (track.height && !qualities.includes(track.height)) {
+      qualities.push(track.height);
+    }
+  });
+
+  qualities.sort((a, b) => b - a);
+
+  qualities.forEach(height => {
+    const option = document.createElement("option");
+    option.value = height;
+    option.textContent = height + "p";
+    qualitySelect.appendChild(option);
+  });
+}
+
+/*
+  Allows switching between automatic quality selection
+  and manual video quality selection.
+*/
+function setQuality() {
+  const selectedQuality = document.getElementById("qualitySelect").value;
+
+  if (!player) {
+    setStatus("Load a video before selecting quality.", "error");
+    return;
+  }
+
+  if (selectedQuality === "auto") {
+    player.configure({
+      abr: { enabled: true }
+    });
+
+    setStatus("Automatic quality selection enabled.", "success");
+    return;
+  }
+
+  player.configure({
+    abr: { enabled: false }
+  });
+
+  const tracks = player.getVariantTracks();
+  const selectedTrack = tracks.find(track => track.height == selectedQuality);
+
+  if (selectedTrack) {
+    player.selectVariantTrack(selectedTrack, true);
+    setStatus("Selected video quality: " + selectedQuality + "p", "success");
+  } else {
+    setStatus("Selected quality is not available.", "error");
+  }
+}
+
+    /*
+      Derives a 128-bit hexadecimal key from a password using PBKDF2.
+    */
+    async function deriveHex(password, salt) {
+      const encoder = new TextEncoder();
+
+      const keyMaterial = await crypto.subtle.importKey(
+        "raw",
+        encoder.encode(password),
+        "PBKDF2",
+        false,
+        ["deriveBits"]
+      );
+
+      const bits = await crypto.subtle.deriveBits(
+        {
+          name: "PBKDF2",
+          salt: encoder.encode(salt),
+          iterations: 1000,
+          hash: "SHA-256"
+        },
+        keyMaterial,
+        128
+      );
+
+      return Array.from(new Uint8Array(bits))
+        .map(byte => byte.toString(16).padStart(2, "0"))
+        .join("");
+    }
+
+    /*
+      Main loading function:
+      - Reads selected video and password.
+      - Derives KEY and KID from the password.
+      - Validates the password.
+      - Configures Shaka Player with ClearKey DRM.
+      - Loads the encrypted MPEG-DASH manifest.
+    */
+    async function loadVideo() {
+      const video = document.getElementById("video");
+      const selectedVideo = document.getElementById("videoSelect").value;
+      const manifest = document.getElementById("manifest").value.trim();
+      const password = document.getElementById("password").value;
+
+      const stream = streams[selectedVideo];
+
+      if (!manifest || !password) {
+        setStatus("Please provide both the manifest path and the password.", "error");
+        return;
+      }
+
+      if (!stream.expectedKey || !stream.expectedKid) {
+        setStatus(
+          "This stream is listed in the interface, but its DRM keys are not configured yet.",
+          "error"
+        );
+        return;
+      }
+
+      setStatus("Deriving KEY and KID from password...");
+
+      try {
+        const derivedKey = await deriveHex(password, stream.keySalt);
+        const derivedKid = await deriveHex(password, stream.kidSalt);
+
+        /*
+          Password validation:
+          A wrong password produces different KEY/KID values, so playback is denied.
+        */
+        if (derivedKey !== stream.expectedKey || derivedKid !== stream.expectedKid) {
+          setStatus("Incorrect password. Access denied.", "error");
+          return;
+        }
+
+        if (player) {
+          await player.destroy();
+        }
+
+        player = new shaka.Player(video);
+
+        /*
+          ClearKey DRM configuration:
+          Shaka Player expects a KID to KEY mapping.
+        */
+        player.configure({
+          drm: {
+            clearKeys: {
+              [derivedKid]: derivedKey
+            }
+          }
+        });
+
+        setStatus("Loading encrypted MPEG-DASH stream...");
+
+        await player.load(manifest);
+
+        updateQualityList();
+
+        setStatus("Protected stream loaded successfully. Quality options are available.", "success");
+
+      } catch (error) {
+        console.error(error);
+        setStatus(
+          "Failed to load video. Check the manifest path, encrypted files, or DRM configuration.",
+          "error"
+        );
+      }
+    }
+  </script>
+</body>
+</html>
